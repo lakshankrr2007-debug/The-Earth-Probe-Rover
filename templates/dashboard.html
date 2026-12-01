@@ -1,23 +1,80 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-<title>Smart Sensor Dashboard</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>🌱 Smart Sensor Dashboard</title>
 
 <style>
-body {
-    font-family: Arial;
-    background: #eef;
-    padding: 20px;
-}
+  * { box-sizing: border-box; }
 
-.card {
-    background: white;
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+    background: #eef2f7;
+    color: #1f2a37;
+    margin: 0;
     padding: 20px;
-    margin: 15px;
+    max-width: 900px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  h1 {
+    font-size: 1.6rem;
+    margin-bottom: 20px;
+  }
+
+  .card {
+    background: #ffffff;
+    padding: 20px;
+    margin-bottom: 15px;
+    border-radius: 12px;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+  }
+
+  .card h2 {
+    font-size: 1.1rem;
+    margin: 0 0 12px 0;
+    color: #374151;
+  }
+
+  .card p {
+    margin: 6px 0;
+    font-size: 1rem;
+  }
+
+  .value {
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+
+  #gas.safe     { color: #16a34a; }
+  #gas.danger   { color: #dc2626; font-weight: 700; }
+  #gas.unknown  { color: #6b7280; }
+
+  .map-wrapper {
+    margin-top: 10px;
+  }
+
+  .map-wrapper iframe {
+    border: 0;
     border-radius: 10px;
-}
-</style>
+    display: block;
+    width: 100%;
+    height: 300px;
+  }
 
+  .muted {
+    color: #6b7280;
+    font-size: 0.9rem;
+  }
+
+  .error {
+    color: #b91c1c;
+    font-size: 0.9rem;
+    margin-top: 8px;
+  }
+</style>
 </head>
 
 <body>
@@ -25,64 +82,91 @@ body {
 <h1>🌱 Live Smart Sensor Dashboard</h1>
 
 <div class="card">
-<h2>🌡 Temperature & 💧 Humidity</h2>
-<p>Temperature: <span id="temp">--</span> °C</p>
-<p>Humidity: <span id="hum">--</span> %</p>
+  <h2>🌡 Temperature &amp; 💧 Humidity</h2>
+  <p>Temperature: <span class="value" id="temp">--</span> °C</p>
+  <p>Humidity: <span class="value" id="hum">--</span> %</p>
 </div>
 
 <div class="card">
-<h2>🪴 Soil Moisture</h2>
-<p><span id="soil">--</span> %</p>
+  <h2>🪴 Soil Moisture</h2>
+  <p><span class="value" id="soil">--</span> %</p>
 </div>
 
 <div class="card">
-<h2>🔥 Gas Sensor (MQ-2)</h2>
-<p>Status: <span id="gas">--</span></p>
+  <h2>🔥 Gas Sensor (MQ-2)</h2>
+  <p>Status: <span class="value unknown" id="gas">--</span></p>
 </div>
 
 <div class="card">
-<h2>🌍 Device Location (IP-Based)</h2>
+  <h2>🌍 Device Location (IP-Based)</h2>
 
-{% if location %}
+  {% if location %}
+    <p><b>City:</b> {{ location.city }}</p>
+    <p><b>Region:</b> {{ location.region }}</p>
+    <p><b>Country:</b> {{ location.country }}</p>
 
-<p><b>City:</b> {{ location.city }}</p>
-<p><b>Region:</b> {{ location.region }}</p>
-<p><b>Country:</b> {{ location.country }}</p>
+    <div class="map-wrapper">
+      <iframe
+        loading="lazy"
+        src="https://www.openstreetmap.org/export/embed.html?bbox={{ location.lon-0.02 }},{{ location.lat-0.02 }},{{ location.lon+0.02 }},{{ location.lat+0.02 }}&layer=mapnik&marker={{ location.lat }},{{ location.lon }}">
+      </iframe>
+    </div>
+  {% else %}
+    <p class="muted">Location unavailable (IP lookup failed).</p>
+  {% endif %}
+</div>
 
-<iframe
-width="100%"
-height="300"
-style="border:0;border-radius:10px;"
-loading="lazy"
-src="https://www.openstreetmap.org/export/embed.html?bbox={{ location.lon-0.02 }},{{ location.lat-0.02 }},{{ location.lon+0.02 }},{{ location.lat+0.02 }}&layer=mapnik&marker={{ location.lat }},{{ location.lon }}">
-</iframe>
-
-{% endif %}
-
+<div class="card">
+  <p class="muted" id="lastUpdated">Last updated: --</p>
+  <p class="error" id="errorMsg" style="display:none;"></p>
 </div>
 
 <script>
+  function setText(id, text) {
+    document.getElementById(id).innerText = text;
+  }
 
-function updateData() {
+  function updateData() {
+    fetch("/data", { cache: "no-store" })
+      .then(res => {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(data => {
+        // Temperature / humidity / soil: null → "--"
+        setText("temp", data.temperature ?? "--");
+        setText("hum",  data.humidity    ?? "--");
+        setText("soil", data.soil        ?? "--");
 
-fetch("/data")
-.then(res => res.json())
-.then(data => {
+        // Gas: true → GAS DETECTED (red), false → Safe (green), null → "--"
+        const gasEl = document.getElementById("gas");
+        if (data.gas === null || data.gas === undefined) {
+          gasEl.innerText = "--";
+          gasEl.className = "value unknown";
+        } else if (data.gas === true) {
+          gasEl.innerText = "GAS DETECTED";
+          gasEl.className = "value danger";
+        } else {
+          gasEl.innerText = "Safe";
+          gasEl.className = "value safe";
+        }
 
-document.getElementById("temp").innerText = data.temperature ?? "--";
-document.getElementById("hum").innerText = data.humidity ?? "--";
-document.getElementById("soil").innerText = data.soil ?? "--";
+        // Last-updated timestamp
+        const now = new Date().toLocaleTimeString();
+        document.getElementById("lastUpdated").innerText =
+          "Last updated: " + now;
 
-document.getElementById("gas").innerText =
-data.gas ? "GAS DETECTED" : "Safe";
+        document.getElementById("errorMsg").style.display = "none";
+      })
+      .catch(err => {
+        const errEl = document.getElementById("errorMsg");
+        errEl.innerText = "Failed to fetch data: " + err.message;
+        errEl.style.display = "block";
+      });
+  }
 
-});
-}
-
-setInterval(updateData, 2000);
-
-updateData();
-
+  updateData();
+  setInterval(updateData, 2000);
 </script>
 
 </body>
